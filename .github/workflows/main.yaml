@@ -20,21 +20,23 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Log in to the Container registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@74a5d142397b4f367a81941eba4e6cd38d5d1390 # v3.4.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3 # NEW: Set up Buildx to enable cache backends
+        # Using an immutable commit SHA instead of a mutable tag protects
+        # against compromised action repos rewriting a tag to malicious code.
+        uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2320ee9d31c3f9718eee # v3.10.0
 
       - name: Extract metadata (tags, labels) for Docker
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@902fa8ec7d6ecbf8d84d538b9b233a880e428485 # v5.7.0
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
@@ -43,7 +45,7 @@ jobs:
             type=semver,pattern=v{{version}}
 
       - name: Build and push Docker image
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c48d3a8aa7 # v5.4.0
         with:
           context: .
           push: true
@@ -51,4 +53,3 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha # This will now work
           cache-to: type=gha,mode=max # This will now work
-
