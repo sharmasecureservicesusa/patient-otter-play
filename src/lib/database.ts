@@ -54,6 +54,30 @@ export async function getDb(): Promise<Low<DbSchema>> {
   }
 }
 
+// --- Write mutex ---
+// Lowdb has no locking: concurrent read-modify-write cycles can produce
+// duplicate IDs or silently lose writes (last write wins). All mutations
+// MUST go through withDbLock() so only one cycle runs at a time.
+let writeLock: Promise<unknown> = Promise.resolve();
+
+/**
+ * Serializes database mutations. Pass a function that reads db.data,
+ * mutates it, and calls db.write(). Cycles are queued and run one at a time.
+ * @param operation The read-modify-write operation to run exclusively.
+ * @returns The operation's result.
+ */
+export async function withDbLock<T>(
+  operation: (db: Low<DbSchema>) => Promise<T>,
+): Promise<T> {
+  const run = writeLock.then(async () => {
+    const db = await getDb();
+    return operation(db);
+  });
+  // Keep the queue alive even if this operation fails.
+  writeLock = run.catch(() => undefined);
+  return run;
+}
+
 // Note: With Lowdb and JSONFile adapter, after any modification to db.data,
 // you must call `db.write()` to persist changes to the file.
-// This will be handled in the API routes.
+// This is handled inside withDbLock operations in the API routes.
