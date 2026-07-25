@@ -1,60 +1,57 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { z } from 'zod';
-import { getDb, withDbLock } from '@/lib/database';
-
-// Reject oversized payloads before they reach the handler.
-export const config = {
-  api: {
-    bodyParser: {
-      sizeLimit: '10kb',
-    },
-  },
-};
-
-const createExampleSchema = z.object({
-  name: z.string().trim().min(1, 'Name is required').max(200, 'Name is too long'),
-});
+import { getDb } from '@/lib/database';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   try {
+    const db = await getDb();
+
     if (req.method === 'GET') {
-      const db = await getDb();
       const examples = db.data?.examples || [];
       return res.status(200).json(examples);
     } else if (req.method === 'POST') {
-      const parsed = createExampleSchema.safeParse(req.body);
-      if (!parsed.success) {
-        return res.status(400).json({
-          message: parsed.error.issues[0]?.message ?? 'Invalid request body',
-        });
+      const { name } = req.body;
+
+      if (!name || typeof name !== 'string' || name.trim().length === 0) {
+        return res.status(400).json({ message: 'Name is required' });
       }
 
-      // Serialize the read-modify-write cycle to prevent duplicate IDs
-      // and lost writes under concurrent requests.
-      const newExample = await withDbLock(async (db) => {
-        const examples = db.data.examples;
-        const newId =
-          examples.length > 0 ? Math.max(...examples.map((e) => e.id)) + 1 : 1;
+      const examples = db.data?.examples || [];
+      const newId = examples.length > 0 ? Math.max(...examples.map(e => e.id)) + 1 : 1;
 
-        const example = {
-          id: newId,
-          name: parsed.data.name,
-          createdAt: new Date().toISOString(),
-        };
+      const newExample = {
+        id: newId,
+        name: name.trim(),
+        createdAt: new Date().toISOString(),
+      };
 
-        db.data.examples.push(example);
-        await db.write();
-        return example;
-      });
+      db.data?.examples.push(newExample);
+      await db.write();
 
       return res.status(201).json(newExample);
+    } else if (req.method === 'DELETE') {
+      const id = Number(req.query.id);
+
+      if (!id || Number.isNaN(id)) {
+        return res.status(400).json({ message: 'Valid id is required' });
+      }
+
+      const examples = db.data?.examples || [];
+      const index = examples.findIndex(e => e.id === id);
+
+      if (index === -1) {
+        return res.status(404).json({ message: 'Example not found' });
+      }
+
+      examples.splice(index, 1);
+      await db.write();
+
+      return res.status(200).json({ message: 'Example deleted' });
     } else {
-      res.setHeader('Allow', ['GET', 'POST']);
+      res.setHeader('Allow', ['GET', 'POST', 'DELETE']);
       return res.status(405).end(`Method ${req.method} Not Allowed`);
     }
-  } catch (error) {
-    // Log full details server-side only; never leak internals to the client.
-    console.error('Database operation failed:', error);
+  } catch (error: any) {
+    console.error('Database operation failed:', error.message || error);
     return res.status(500).json({ message: 'Internal server error' });
   }
 }
